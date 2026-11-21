@@ -38,6 +38,8 @@ const detailLoading = ref(false)
 const detailReport = ref<HighTempPressureReportItem | null>(null)
 const detailPdfUrl = ref('')
 const detailPdfBuffer = ref<ArrayBuffer | null>(null)
+// 关闭、切换报告或卸载后，旧请求不得恢复详情或创建新的预览地址。
+let detailLoadGeneration = 0
 type CurvePreviewItem = HighTempPressureCurveAttachment & {
   blobUrl: string
   error: string
@@ -182,17 +184,20 @@ async function downloadReport(report: HighTempPressureReportItem) {
 }
 
 async function openReportDetail(report: HighTempPressureReportItem) {
+  const generation = ++detailLoadGeneration
   detailLoading.value = true
   detailReport.value = report
   clearDetailPdf()
   try {
     const authOk = await initAuth()
+    if (generation !== detailLoadGeneration) return
     if (!authOk) throw new Error('登录已失效，请重新登录后查看详情')
     const headers = getAuthHeaders()
     const [detailResponse, pdfResponse] = await Promise.all([
       getHighTempPressureReportDetail(report.id, headers),
       downloadHighTempPressureReportPdf(report.id, headers),
     ])
+    if (generation !== detailLoadGeneration) return
     if (!detailResponse.success || detailResponse.data?.code !== 0) {
       throw new Error(detailResponse.data?.msg || detailResponse.error || '获取报告详情失败')
     }
@@ -204,13 +209,17 @@ async function openReportDetail(report: HighTempPressureReportItem) {
       ElMessage.warning(pdfResponse.error || '报告详情已加载，但 PDF 暂时无法预览')
     }
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '获取报告详情失败')
+    if (generation === detailLoadGeneration) {
+      ElMessage.error(error instanceof Error ? error.message : '获取报告详情失败')
+    }
   } finally {
-    detailLoading.value = false
+    if (generation === detailLoadGeneration) detailLoading.value = false
   }
 }
 
 function closeDetail() {
+  detailLoadGeneration += 1
+  detailLoading.value = false
   clearDetailPdf()
   detailReport.value = null
 }
@@ -400,7 +409,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  clearDetailPdf()
+  closeDetail()
   closeCurvePreview()
 })
 </script>
