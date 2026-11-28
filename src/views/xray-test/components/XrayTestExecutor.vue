@@ -1122,7 +1122,7 @@ function mergeSectionLists(
 ) {
   for (const listKey of ['errorList', 'questionList', 'warnList']) {
     const prevList = prevSection[listKey] as Array<{ id: number }> | undefined
-    const currList = currSection[listKey] as Array<{ id: number }> | undefined
+    let currList = currSection[listKey] as Array<{ id: number }> | undefined
     
     if (!prevList || prevList.length === 0) continue
     
@@ -1138,7 +1138,8 @@ function mergeSectionLists(
       // 如果不在目标清单中，从原报告复制到当前报告
       if (!targetKeys.has(itemKey)) {
         if (!currList) {
-          currSection[listKey] = [prevItem]
+          currList = [prevItem]
+          currSection[listKey] = currList
         } else if (!currList.find(c => c.id === prevItem.id)) {
           currList.push(prevItem)
         }
