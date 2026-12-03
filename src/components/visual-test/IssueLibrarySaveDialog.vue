@@ -7,7 +7,7 @@
  * - 输入条目名称
  * - 保存到库
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { Icon } from '@iconify/vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -49,6 +49,9 @@ const itemName = ref('')
 // 加载状态
 const isLoadingFirst = ref(false)
 const isLoadingSecond = ref(false)
+// 旧请求结束时不能关闭新请求的加载状态。
+let firstLoadId = 0
+let secondLoadId = 0
 
 // ==================== 计算属性 ====================
 
@@ -64,23 +67,25 @@ const canSubmit = computed(() =>
 
 /** 加载一级目录 */
 async function loadFirstLevelDirs() {
+  const requestId = ++firstLoadId
   isLoadingFirst.value = true
   try {
     await issueLib.fetchFirstLevelDirectories(props.type)
   } finally {
-    isLoadingFirst.value = false
+    if (requestId === firstLoadId) isLoadingFirst.value = false
   }
 }
 
 /** 选择一级目录，加载二级目录 */
 async function selectFirstDir(id: number) {
+  const requestId = ++secondLoadId
   selectedFirstDirId.value = id
   selectedSecondDirId.value = null
   isLoadingSecond.value = true
   try {
     await issueLib.fetchSecondLevelDirectories(props.type, id)
   } finally {
-    isLoadingSecond.value = false
+    if (requestId === secondLoadId) isLoadingSecond.value = false
   }
 }
 
@@ -110,29 +115,35 @@ async function handleSubmit() {
 
 /** 关闭弹窗 */
 function close() {
+  resetForm()
   emit('update:visible', false)
 }
 
 /** 重置表单 */
 function resetForm() {
+  firstLoadId++
+  secondLoadId++
+  isLoadingFirst.value = false
+  isLoadingSecond.value = false
   selectedFirstDirId.value = null
   selectedSecondDirId.value = null
   itemName.value = props.defaultName
-  issueLib.firstLevelDirs.value = []
-  issueLib.secondLevelDirs.value = []
+  issueLib.resetState()
 }
 
 // ==================== 监听 ====================
 
 watch(
-  () => props.visible,
-  (visible) => {
+  [() => props.visible, () => props.type],
+  ([visible]) => {
+    resetForm()
     if (visible) {
-      resetForm()
       loadFirstLevelDirs()
     }
   }
 )
+
+onBeforeUnmount(resetForm)
 
 watch(
   () => props.defaultName,

@@ -7,7 +7,7 @@
  * - 右侧显示条目列表
  * - 点击条目后选中并返回
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { Icon } from '@iconify/vue'
 import {
   useIssueLibrary,
@@ -82,23 +82,29 @@ function selectItem(item: IssueItem) {
 
 /** 关闭弹窗 */
 function close() {
+  resetPicker()
   emit('update:visible', false)
+}
+
+function resetPicker() {
+  selectedDirId.value = null
+  issueLib.resetState()
 }
 
 // ==================== 生命周期 ====================
 
 // 弹窗打开时加载数据
 watch(
-  () => props.visible,
-  (visible) => {
+  [() => props.visible, () => props.type],
+  ([visible]) => {
+    resetPicker()
     if (visible) {
       loadTree()
-      // 重置状态
-      selectedDirId.value = null
-      issueLib.currentItems.value = []
     }
   }
 )
+
+onBeforeUnmount(resetPicker)
 </script>
 
 <template>

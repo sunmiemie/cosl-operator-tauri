@@ -100,6 +100,12 @@ export function useIssueLibrary() {
   const firstLevelDirs = ref<FirstLevelDirectory[]>([])
   const secondLevelDirs = ref<SecondLevelDirectory[]>([])
 
+  // 各类查询独立编号，切换目录或关闭弹窗后不再接收旧结果。
+  let treeRequestId = 0
+  let firstLevelRequestId = 0
+  let secondLevelRequestId = 0
+  let itemsRequestId = 0
+
   /**
    * 获取 API 路径前缀
    */
@@ -112,6 +118,7 @@ export function useIssueLibrary() {
    * @param type 库类型
    */
   async function fetchDirectoryTree(type: IssueLibraryType): Promise<DirectoryTreeNode[]> {
+    const requestId = ++treeRequestId
     const prefix = getApiPrefix(type)
     isTreeLoading.value = true
 
@@ -122,6 +129,7 @@ export function useIssueLibrary() {
         getAuthHeaders()
       )
 
+      if (requestId !== treeRequestId) return []
       if (response.success && response.data?.code === 0 && response.data?.data?.list) {
         const tree = response.data.data.list
         if (type === 'defect') {
@@ -131,12 +139,17 @@ export function useIssueLibrary() {
         }
         return tree
       }
+      if (type === 'defect') defectTree.value = []
+      else questionTree.value = []
       return []
     } catch (error) {
+      if (requestId !== treeRequestId) return []
       console.error(`获取${type === 'defect' ? '缺陷' : '疑问'}库目录树失败:`, error)
+      if (type === 'defect') defectTree.value = []
+      else questionTree.value = []
       return []
     } finally {
-      isTreeLoading.value = false
+      if (requestId === treeRequestId) isTreeLoading.value = false
     }
   }
 
@@ -145,6 +158,7 @@ export function useIssueLibrary() {
    * @param type 库类型
    */
   async function fetchFirstLevelDirectories(type: IssueLibraryType): Promise<FirstLevelDirectory[]> {
+    const requestId = ++firstLevelRequestId
     const prefix = getApiPrefix(type)
 
     try {
@@ -153,13 +167,17 @@ export function useIssueLibrary() {
         getAuthHeaders()
       )
 
+      if (requestId !== firstLevelRequestId) return []
       if (response.success && response.data?.code === 0 && response.data?.data?.list) {
         firstLevelDirs.value = response.data.data.list
         return response.data.data.list
       }
+      firstLevelDirs.value = []
       return []
     } catch (error) {
+      if (requestId !== firstLevelRequestId) return []
       console.error('获取一级目录失败:', error)
+      firstLevelDirs.value = []
       return []
     }
   }
@@ -173,7 +191,9 @@ export function useIssueLibrary() {
     type: IssueLibraryType,
     firstLevelId: number
   ): Promise<SecondLevelDirectory[]> {
+    const requestId = ++secondLevelRequestId
     const prefix = getApiPrefix(type)
+    secondLevelDirs.value = []
 
     try {
       // 后端参数是 id，返回格式是 { code: 0, data: [...] } 直接是数组
@@ -183,13 +203,17 @@ export function useIssueLibrary() {
         { id: String(firstLevelId) }
       )
 
+      if (requestId !== secondLevelRequestId) return []
       if (response.success && response.data?.code === 0 && response.data?.data) {
         secondLevelDirs.value = response.data.data
         return response.data.data
       }
+      secondLevelDirs.value = []
       return []
     } catch (error) {
+      if (requestId !== secondLevelRequestId) return []
       console.error('获取二级目录失败:', error)
+      secondLevelDirs.value = []
       return []
     }
   }
@@ -203,6 +227,7 @@ export function useIssueLibrary() {
     type: IssueLibraryType,
     secondLevelDirectoryId: number
   ): Promise<IssueItem[]> {
+    const requestId = ++itemsRequestId
     const prefix = getApiPrefix(type)
     isItemsLoading.value = true
     selectedDirectoryId.value = secondLevelDirectoryId
@@ -214,6 +239,7 @@ export function useIssueLibrary() {
         { secondLevelDirectoryId: String(secondLevelDirectoryId), size: '999999' }
       )
 
+      if (requestId !== itemsRequestId) return []
       if (response.success && response.data?.code === 0 && response.data?.data?.list) {
         currentItems.value = response.data.data.list
         return response.data.data.list
@@ -221,11 +247,12 @@ export function useIssueLibrary() {
       currentItems.value = []
       return []
     } catch (error) {
+      if (requestId !== itemsRequestId) return []
       console.error(`获取${type === 'defect' ? '缺陷' : '疑问'}库条目失败:`, error)
       currentItems.value = []
       return []
     } finally {
-      isItemsLoading.value = false
+      if (requestId === itemsRequestId) isItemsLoading.value = false
     }
   }
 
@@ -270,6 +297,14 @@ export function useIssueLibrary() {
    * 清空当前状态
    */
   function resetState() {
+    treeRequestId++
+    firstLevelRequestId++
+    secondLevelRequestId++
+    itemsRequestId++
+    isTreeLoading.value = false
+    isItemsLoading.value = false
+    defectTree.value = []
+    questionTree.value = []
     selectedDirectoryId.value = null
     currentItems.value = []
     firstLevelDirs.value = []
