@@ -52,6 +52,7 @@ const isLoadingSecond = ref(false)
 // 旧请求结束时不能关闭新请求的加载状态。
 let firstLoadId = 0
 let secondLoadId = 0
+let saveSessionId = 0
 
 // ==================== 计算属性 ====================
 
@@ -98,11 +99,15 @@ function selectSecondDir(id: number) {
 async function handleSubmit() {
   if (!canSubmit.value) return
 
+  const sessionId = saveSessionId
   const success = await issueLib.addItem(
     props.type,
     itemName.value.trim(),
     selectedSecondDirId.value!
   )
+
+  // 关闭或切换弹窗不会撤销实际保存，但旧会话不能提示、关闭或重置新表单。
+  if (sessionId !== saveSessionId) return
 
   if (success) {
     ElMessage.success('保存成功')
@@ -121,6 +126,7 @@ function close() {
 
 /** 重置表单 */
 function resetForm() {
+  saveSessionId++
   firstLoadId++
   secondLoadId++
   isLoadingFirst.value = false
