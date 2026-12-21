@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { readFile } from '@tauri-apps/plugin-fs'
 import { ElMessage } from 'element-plus'
 import { useConfig } from '@/composables/useConfig'
+import { localReportDate } from '@/utils/reportDate'
 import type {
   VibrationAnalysisSummary,
   VibrationCaptureFieldValue,
@@ -839,7 +840,7 @@ export function useVibrationTesting(options: UseVibrationTestingOptions) {
     }
     return {
       task_number: String(order.taskNumber || order.id),
-      test_date: String(order.testDate || new Date().toISOString().slice(0, 10)),
+      test_date: String(order.testDate || localReportDate()),
       tester,
       status: 0,
       overall_result: 'pending',

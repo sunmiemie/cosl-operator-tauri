@@ -9,6 +9,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { readFile } from '@tauri-apps/plugin-fs'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useAuth } from '@/composables/useAuth'
+import { localReportDate } from '@/utils/reportDate'
 import {
   createSimulatedWellReport,
   createSimulatedWellReportWithLargeFiles,
@@ -107,7 +108,7 @@ const previewReport = ref<(SimulatedWellReportItem & { meta: ReportMeta }) | nul
 const previewAttachment = ref<{ title: string; url: string; isImage: boolean } | null>(null)
 const openingAttachment = ref<ReportAttachment | null>(null)
 
-const operationDate = ref(new Date().toISOString().slice(0, 10))
+const operationDate = ref(localReportDate())
 const conclusion = ref<'qualified' | 'unqualified'>('qualified')
 const note = ref('')
 const noteEn = ref('')
@@ -647,7 +648,7 @@ function assignReactiveMap(target: Record<string, any>, source: unknown) {
 }
 
 function resetReportForm() {
-  operationDate.value = new Date().toISOString().slice(0, 10)
+  operationDate.value = localReportDate()
   conclusion.value = 'qualified'
   note.value = ''
   noteEn.value = ''
@@ -1183,7 +1184,7 @@ async function openEditReport(report: SimulatedWellReportItem & { meta: ReportMe
     })),
   }
 
-  operationDate.value = report.test_date || new Date().toISOString().slice(0, 10)
+  operationDate.value = report.test_date || localReportDate()
   conclusion.value = meta.conclusion === 'unqualified' ? 'unqualified' : 'qualified'
   note.value = String(meta.note || '')
   noteEn.value = String(meta.note_en || '')
