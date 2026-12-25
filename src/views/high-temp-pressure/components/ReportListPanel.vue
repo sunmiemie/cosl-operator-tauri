@@ -259,6 +259,7 @@ function closeCurvePreview() {
 
 async function openCurvePreview(report: HighTempPressureReportItem) {
   const generation = ++curveLoadGeneration
+  removeCurvePrintFrame()
   clearCurveBlobUrls()
   curvePreviewReport.value = report
   curvePreviewLoading.value = true
@@ -388,20 +389,31 @@ async function printAllCurves() {
     images.push(image)
   })
 
-  await Promise.all(images.map((image) => {
-    if (image.complete) return Promise.resolve()
-    return new Promise<void>((resolve) => {
-      image.onload = () => resolve()
-      image.onerror = () => resolve()
+  // 加载失败的图片也可能是 complete，打印前需核实每张曲线都可显示。
+  const loaded = await Promise.all(images.map((image) => {
+    if (image.complete) return image.naturalWidth > 0
+    return new Promise<boolean>((resolve) => {
+      image.onload = () => resolve(image.naturalWidth > 0)
+      image.onerror = () => resolve(false)
     })
   }))
+  if (curvePrintFrame !== iframe) return
+  if (loaded.includes(false)) {
+    loaded.forEach((ready, index) => {
+      if (!ready) curvePreviewItems.value[index].error = '打印页面无法加载此曲线图片'
+    })
+    removeCurvePrintFrame()
+    ElMessage.warning('部分曲线图片加载失败，已取消打印，请重新加载后再试')
+    return
+  }
 
-  printWindow.onafterprint = () => removeCurvePrintFrame()
+  const cleanup = () => {
+    if (curvePrintFrame === iframe) removeCurvePrintFrame()
+  }
+  printWindow.onafterprint = cleanup
   printWindow.focus()
   printWindow.print()
-  window.setTimeout(() => {
-    if (curvePrintFrame === iframe) removeCurvePrintFrame()
-  }, 60_000)
+  window.setTimeout(cleanup, 60_000)
 }
 
 onMounted(() => {

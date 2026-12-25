@@ -23,12 +23,12 @@ function deferred() {
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const report = id => ({ id, report_no: `合成报告-${id}`, instrument_sn: `SN-${id}` })
 
-function harness({ auth = Promise.resolve(true) } = {}) {
+function harness({ auth = Promise.resolve(true), document, window } = {}) {
   const beforeUnmount = []
   const requests = new Map([1, 2].map(id => [id, { detail: deferred(), pdf: deferred() }]))
   const calls = { requests: [], created: [], revoked: [], errors: [], warnings: [] }
   const context = vm.createContext({
-    console, Blob, Error,
+    console, Blob, Error, document, window,
     ref: value => ({ value }),
     computed: getter => ({ get value() { return getter() } }),
     defineProps: () => ({ pendingReports: [], initialTab: 'pending' }),
@@ -60,7 +60,8 @@ function harness({ auth = Promise.resolve(true) } = {}) {
     },
   })
   vm.runInContext(`${executable}\nglobalThis.component = {
-    openReportDetail, closeDetail, detailLoading, detailReport, detailPdfUrl, detailPdfBuffer
+    openReportDetail, closeDetail, detailLoading, detailReport, detailPdfUrl, detailPdfBuffer,
+    printAllCurves, closeCurvePreview, retryCurvePreview, curvePreviewReport, curvePreviewItems, curvePrintReady
   }`, context)
   const complete = id => {
     const buffer = new Uint8Array([id, 80, 68, 70]).buffer
@@ -224,4 +225,108 @@ test('当前详情成功但 PDF 失败时保留详情并提示预览不可用', 
   assert.deepEqual(calls.errors, [])
   assert.deepEqual(calls.warnings, ['合成 PDF 失败'])
   assert.equal(calls.created.length, 0)
+})
+
+// 仅模拟 iframe、图片加载和打印窗口，不调用实际打印服务。
+function printHarness({ broken = false } = {}) {
+  const frames = []
+  const element = () => ({ appendChild() {} })
+  const document = {
+    body: element(),
+    createElement() {
+      const frame = {
+        style: {}, setAttribute() {}, images: [], prints: 0, removed: false,
+        remove() { frame.removed = true },
+        contentWindow: { focus() {}, print() { frame.prints++ } },
+        contentDocument: {
+          open() {}, write() {}, close() {}, body: element(),
+          createElement(tag) {
+            if (tag !== 'img') return element()
+            const first = frame.images.length === 0
+            const image = { complete: first || broken, naturalWidth: first ? 800 : 0 }
+            frame.images.push(image)
+            return image
+          },
+        },
+      }
+      frames.push(frame)
+      return frame
+    },
+  }
+  const { component, calls, unmount } = harness({ document, window: { setTimeout() {} } })
+  component.curvePreviewReport.value = report(1)
+  component.curvePreviewItems.value = [1, 2].map(index => ({
+    index, title: '曲线' + index, blobUrl: 'blob:curve-' + index, error: '',
+  }))
+  function start() {
+    const done = component.printAllCurves()
+    const frame = frames.at(-1)
+    const image = frame.images[1]
+    return {
+      done, frame,
+      load() { image.naturalWidth = 800; image.onload() },
+      fail() { image.onerror() },
+    }
+  }
+  return { start, component, calls, unmount }
+}
+
+test('所有曲线加载完成后只打印一次并在打印结束后移除页面', async () => {
+  const { start } = printHarness()
+  const job = start()
+  assert.deepEqual(job.frame.images.map(image => image.src), ['blob:curve-1', 'blob:curve-2'])
+  assert.equal(job.frame.prints, 0)
+  job.load()
+  await job.done
+  assert.equal(job.frame.prints, 1)
+  job.frame.contentWindow.onafterprint()
+  assert.ok(job.frame.removed)
+})
+
+for (const broken of [true, false]) {
+  test(`第二张曲线${broken ? '已损坏' : '加载失败'}时阻止整份打印并提示重新加载`, async () => {
+    const { start, component, calls } = printHarness({ broken })
+    const job = start()
+    if (!broken) job.fail()
+    await job.done
+    assert.equal(job.frame.prints, 0)
+    assert.ok(job.frame.removed)
+    assert.equal(component.curvePrintReady.value, false)
+    assert.equal(component.curvePreviewItems.value[0].error, '')
+    assert.ok(component.curvePreviewItems.value[1].error)
+    assert.equal(calls.errors.length + calls.warnings.length, 1)
+  })
+}
+
+for (const action of ['关闭', '卸载', '重新加载']) {
+  test(`${action}曲线预览后图片才加载完成时不再打印`, async () => {
+    const { start, component, calls, unmount } = printHarness()
+    const job = start()
+    if (action === '关闭') component.closeCurvePreview()
+    if (action === '卸载') unmount()
+    if (action === '重新加载') component.retryCurvePreview()
+    job.load()
+    await job.done
+    assert.equal(job.frame.prints, 0)
+    assert.ok(job.frame.removed)
+    assert.deepEqual(calls.errors, [])
+  })
+}
+
+test('上一份曲线的打印结束事件或迟到的加载错误不干扰新打印', async () => {
+  const { start, calls } = printHarness()
+  const first = start()
+  first.load()
+  await first.done
+  const second = start()
+  const current = start()
+  first.frame.contentWindow.onafterprint()
+  assert.equal(current.frame.removed, false)
+  second.fail()
+  await second.done
+  assert.equal(second.frame.prints, 0)
+  assert.deepEqual([...calls.errors, ...calls.warnings], [])
+  current.load()
+  await current.done
+  assert.equal(current.frame.prints, 1)
 })
